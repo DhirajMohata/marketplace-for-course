@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Upload Test</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+        }
+
+        .section {
+            margin: 20px 0;
+            padding: 20px;
+            border: 1px solid #ddd;
+        }
+
+        .error {
+            color: red;
+        }
+
+        .success {
+            color: green;
+        }
+
+        .loading {
+            color: blue;
+        }
+
+        button {
+            padding: 10px 20px;
+            margin: 10px 0;
+        }
+
+        input[type="file"] {
+            margin: 10px 0;
+        }
+
+        pre {
+            background: #f5f5f5;
+            padding: 10px;
+            overflow-x: auto;
+        }
+    </style>
+</head>
+
+<body>
+    <h1>File Upload Test</h1>
+
+    <div class="section">
+        <h2>Step 1: Authentication</h2>
+        <input type="email" id="email" placeholder="Email" value="testinstructor@example.com">
+        <input type="password" id="password" placeholder="Password" value="testpassword123">
+        <button onclick="login()">Login</button>
+        <div id="authStatus"></div>
+    </div>
+
+    <div class="section">
+        <h2>Step 2: File Upload</h2>
+        <input type="file" id="fileInput" accept="image/*">
+        <button onclick="uploadFile()">Upload File</button>
+        <div id="uploadStatus"></div>
+        <div id="uploadProgress"></div>
+    </div>
+
+    <div class="section">
+        <h2>Debug Info</h2>
+        <pre id="debugInfo"></pre>
+    </div>
+
+    <script>
+        const API_BASE = 'http://localhost:9000';
+        let authToken = null;
+
+        function log(message, type = 'info') {
+            const debugInfo = document.getElementById('debugInfo');
+            const timestamp = new Date().toLocaleTimeString();
+            debugInfo.innerHTML += `[${timestamp}] ${type.toUpperCase()}: ${message}\n`;
+            debugInfo.scrollTop = debugInfo.scrollHeight;
+        }
+
+        async function login() {
+            const email = document.getElementById('email').value;
+            const password = document.getElementById('password').value;
+            const statusDiv = document.getElementById('authStatus');
+
+            statusDiv.innerHTML = '<span class="loading">Logging in...</span>';
+            log(`Attempting login for ${email}`);
+
+            try {
+                // First try to register (in case user doesn't exist)
+                const registerResponse = await fetch(`${API_BASE}/seller/auth/register`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'x-publishable-api-key': 'pk_197cd2096068837a9ce9efb5f610b337d330d5c16e0a965942603e528955c12a'
+                    },
+                    body: JSON.stringify({
+                        email,
+                        password,
+                        first_name: 'Test',
+                        last_name: 'Instructor',
+                        bio: 'Test instructor'
+                    })
+                });
+
+                log(`Register response: ${registerResponse.status}`);
+
+                // Then login
+                const loginResponse = await fetch(`${API_BASE}/seller/auth/login`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'x-publishable-api-key': 'pk_197cd2096068837a9ce9efb5f610b337d330d5c16e0a965942603e528955c12a'
+                    },
+                    body: JSON.stringify({ email, password })
+                });
+
+                log(`Login response: ${loginResponse.status}`);
+
+                if (loginResponse.ok) {
+                    const loginData = await loginResponse.json();
+                    authToken = loginData.token;
+                    statusDiv.innerHTML = '<span class="success">✅ Login successful</span>';
+                    log(`Login successful, token: ${authToken ? 'Present' : 'Missing'}`);
+                } else {
+                    const errorText = await loginResponse.text();
+                    statusDiv.innerHTML = `<span class="error">❌ Login failed: ${errorText}</span>`;
+                    log(`Login failed: ${errorText}`, 'error');
+                }
+            } catch (error) {
+                statusDiv.innerHTML = `<span class="error">❌ Network error: ${error.message}</span>`;
+                log(`Network error: ${error.message}`, 'error');
+            }
+        }
+
+        async function uploadFile() {
+            const fileInput = document.getElementById('fileInput');
+            const statusDiv = document.getElementById('uploadStatus');
+            const progressDiv = document.getElementById('uploadProgress');
+
+            if (!authToken) {
+                statusDiv.innerHTML = '<span class="error">❌ Please login first</span>';
+                return;
+            }
+
+            if (!fileInput.files[0]) {
+                statusDiv.innerHTML = '<span class="error">❌ Please select a file</span>';
+                return;
+            }
+
+            const file = fileInput.files[0];
+            statusDiv.innerHTML = '<span class="loading">Uploading...</span>';
+            progressDiv.innerHTML = '';
+
+            log(`Starting upload: ${file.name} (${file.size} bytes, ${file.type})`);
+
+            const formData = new FormData();
+            formData.append('file', file);
+
+            const xhr = new XMLHttpRequest();
+
+            // Track progress
+            xhr.upload.addEventListener('progress', (event) => {
+                if (event.lengthComputable) {
+                    const progress = (event.loaded / event.total) * 100;
+                    progressDiv.innerHTML = `Progress: ${progress.toFixed(1)}%`;
+                    log(`Upload progress: ${progress.toFixed(1)}%`);
+                }
+            });
+
+            xhr.addEventListener('readystatechange', () => {
+                log(`XHR ReadyState: ${xhr.readyState}, Status: ${xhr.status}`);
+            });
+
+            xhr.addEventListener('load', () => {
+                log(`Upload completed with status: ${xhr.status}`);
+                log(`Response text: ${xhr.responseText}`);
+                log(`Response headers: ${xhr.getAllResponseHeaders()}`);
+
+                if (xhr.status === 200) {
+                    try {
+                        const response = JSON.parse(xhr.responseText);
+                        statusDiv.innerHTML = `<span class="success">✅ Upload successful: ${response.url}</span>`;
+                        log(`Upload successful: ${JSON.stringify(response)}`, 'success');
+                    } catch (error) {
+                        statusDiv.innerHTML = `<span class="error">❌ Invalid response format</span>`;
+                        log(`Failed to parse response: ${error.message}`, 'error');
+                    }
+                } else {
+                    try {
+                        const response = JSON.parse(xhr.responseText);
+                        statusDiv.innerHTML = `<span class="error">❌ Upload failed: ${response.error || response.message}</span>`;
+                        log(`Upload failed: ${JSON.stringify(response)}`, 'error');
+                    } catch (error) {
+                        statusDiv.innerHTML = `<span class="error">❌ Upload failed with status ${xhr.status}</span>`;
+                        log(`Upload failed with status ${xhr.status}: ${xhr.responseText}`, 'error');
+                    }
+                }
+            });
+
+            xhr.addEventListener('error', (event) => {
+                statusDiv.innerHTML = '<span class="error">❌ Network error</span>';
+                log(`Network error: ${JSON.stringify(event)}`, 'error');
+            });
+
+            xhr.addEventListener('timeout', () => {
+                statusDiv.innerHTML = '<span class="error">❌ Upload timeout</span>';
+                log('Upload timeout', 'error');
+            });
+
+            const uploadUrl = `${API_BASE}/seller/upload`;
+            log(`Opening XHR POST to: ${uploadUrl}`);
+            xhr.open('POST', uploadUrl);
+
+            // Set headers
+            xhr.setRequestHeader('Authorization', `Bearer ${authToken}`);
+            xhr.setRequestHeader('x-publishable-api-key', 'pk_197cd2096068837a9ce9efb5f610b337d330d5c16e0a965942603e528955c12a');
+
+            xhr.timeout = 60000; // 1 minute timeout for testing
+
+            log('Sending FormData...');
+            xhr.send(formData);
+        }
+
+        // Load initial debug info
+        window.addEventListener('load', () => {
+            log('Test page loaded');
+            log(`API Base URL: ${API_BASE}`);
+        });
+    </script>
+</body>
+
+</html>

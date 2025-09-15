@@ -1,0 +1,5 @@
+export { LandingPage } from './LandingPage'
+export { BrowsePage } from './BrowsePage'
+export { CourseDetailPage } from './CourseDetailPage'
+export { DashboardPage } from './DashboardPage'
+export { AuthPage } from './AuthPage'
